@@ -206,7 +206,7 @@ pub fn scan(
     threshold: u32,
     progress: impl Fn(usize, usize) + Sync,
 ) -> Result<ScanResult, String> {
-    let (paths, mut skipped) = image_paths(root)?;
+    let (paths, mut skipped) = media_paths(root, is_image)?;
     let total = paths.len();
     progress(0, total);
     let completed = AtomicUsize::new(0);
@@ -236,7 +236,10 @@ pub fn scan(
     })
 }
 
-fn image_paths(root: &Path) -> Result<(Vec<PathBuf>, Vec<String>), String> {
+pub fn media_paths(
+    root: &Path,
+    include: fn(&Path) -> bool,
+) -> Result<(Vec<PathBuf>, Vec<String>), String> {
     if !root.is_dir() {
         return Err(format!("Folder does not exist: {}", root.display()));
     }
@@ -244,7 +247,7 @@ fn image_paths(root: &Path) -> Result<(Vec<PathBuf>, Vec<String>), String> {
     let mut paths = Vec::new();
     for entry in WalkDir::new(root).follow_links(false) {
         match entry {
-            Ok(entry) if entry.file_type().is_file() && is_image(entry.path()) => {
+            Ok(entry) if entry.file_type().is_file() && include(entry.path()) => {
                 paths.push(entry.into_path())
             }
             Ok(_) => {}
@@ -255,8 +258,12 @@ fn image_paths(root: &Path) -> Result<(Vec<PathBuf>, Vec<String>), String> {
     Ok((paths, skipped))
 }
 
-pub fn scan_exact(root: &Path, progress: impl Fn(usize, usize)) -> Result<ScanResult, String> {
-    let (paths, mut skipped) = image_paths(root)?;
+pub fn scan_exact(
+    root: &Path,
+    include: fn(&Path) -> bool,
+    progress: impl Fn(usize, usize),
+) -> Result<ScanResult, String> {
+    let (paths, mut skipped) = media_paths(root, include)?;
     let mut buckets: HashMap<blake3::Hash, Vec<usize>> = HashMap::new();
     let mut groups: Vec<Vec<PathBuf>> = Vec::new();
     let mut scanned = 0;

@@ -2,6 +2,7 @@
 
 mod actions;
 mod engine;
+mod video;
 
 use eframe::egui::{self, Color32, RichText, TextureHandle, Vec2};
 use std::collections::{HashMap, HashSet};
@@ -69,11 +70,9 @@ fn cli(args: &[String]) -> Result<(), String> {
     };
     match args.first().map(String::as_str) {
         Some("--scan") => {
-            let result = if args.iter().any(|arg| arg == "--exact") {
-                engine::scan_exact(&path()?, |_, _| {})?
-            } else {
-                engine::scan(&path()?, threshold, |_, _| {})?
-            };
+            let video = args.iter().any(|arg| arg == "--video");
+            let exact = args.iter().any(|arg| arg == "--exact");
+            let result = scan_media(&path()?, video, exact, threshold, |_, _| {})?;
             println!(
                 "{}",
                 serde_json::json!({"groups": result.groups, "scanned": result.scanned, "skipped": result.skipped})
@@ -104,11 +103,26 @@ fn cli(args: &[String]) -> Result<(), String> {
             );
         }
         Some("--help") => println!(
-            "Duplicate Finder\n  duplicate-finder.exe [folder]\n  --scan FOLDER [--exact | --threshold 0..64]\n  --hash IMAGE\n  --group-hashes JSON [--threshold 0..64]"
+            "Duplicate Finder\n  duplicate-finder.exe [folder]\n  --scan FOLDER [--video] [--exact | --threshold 0..64]\n  --hash IMAGE\n  --group-hashes JSON [--threshold 0..64]"
         ),
         _ => return Err("Unknown option; use --help".into()),
     }
     Ok(())
+}
+
+fn scan_media(
+    root: &Path,
+    video_mode: bool,
+    exact: bool,
+    threshold: u32,
+    progress: impl Fn(usize, usize) + Sync,
+) -> Result<engine::ScanResult, String> {
+    match (video_mode, exact) {
+        (true, true) => engine::scan_exact(root, video::is_video, progress),
+        (false, true) => engine::scan_exact(root, engine::is_image, progress),
+        (true, false) => video::scan(root, threshold, progress),
+        (false, false) => engine::scan(root, threshold, progress),
+    }
 }
 
 enum Event {
@@ -125,6 +139,7 @@ struct Finder {
     folder: String,
     threshold: u32,
     exact: bool,
+    video_mode: bool,
     groups: Vec<Vec<PathBuf>>,
     current: usize,
     selected: HashSet<PathBuf>,
@@ -149,13 +164,14 @@ impl Finder {
             folder,
             threshold: 5,
             exact: false,
+            video_mode: false,
             groups: vec![],
             current: 0,
             selected: HashSet::new(),
             previews: HashMap::new(),
             receiver: None,
             progress: (0, 0),
-            status: "Выберите папку с изображениями".into(),
+            status: "Выберите папку для поиска".into(),
             warnings: vec![],
             existing_groups: false,
             loaded_root: None,
@@ -175,9 +191,10 @@ impl Finder {
         self.existing_groups = false;
         self.loaded_root = Some(root.clone());
         self.progress = (0, 0);
-        self.status = "Поиск изображений…".into();
+        self.status = "Поиск файлов…".into();
         let threshold = self.threshold;
         let exact = self.exact;
+        let video_mode = self.video_mode;
         let (tx, rx) = mpsc::channel();
         self.receiver = Some(rx);
         let ctx = ctx.clone();
@@ -190,11 +207,7 @@ impl Finder {
                     ctx.request_repaint();
                 }
             };
-            let result = if exact {
-                engine::scan_exact(&root, progress)
-            } else {
-                engine::scan(&root, threshold, progress)
-            };
+            let result = scan_media(&root, video_mode, exact, threshold, progress);
             let _ = tx.send(Event::Finished(result, started.elapsed()));
             ctx.request_repaint();
         });
@@ -209,9 +222,9 @@ impl Finder {
                         let done = done.max(self.progress.0);
                         self.progress = (done, total);
                         self.status = if done == total {
-                            "Сравнение хешей…".into()
+                            "Сравнение файлов…".into()
                         } else {
-                            format!("Обработка изображений: {done} / {total}")
+                            format!("Обработка файлов: {done} / {total}")
                         };
                     }
                     Event::Finished(result, elapsed) => {
@@ -372,35 +385,49 @@ impl Finder {
         if self.previews.contains_key(path) {
             return;
         }
-        let preview = match image::open(path) {
-            Ok(image) => {
-                let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-                let details = format!(
-                    "{} × {} px\n{:?} · {:.1} КБ\n{}",
-                    image.width(),
-                    image.height(),
-                    image.color(),
-                    bytes as f64 / 1024.0,
-                    path.display()
-                );
-                let rgba = image.thumbnail(480, 360).to_rgba8();
-                let color = egui::ColorImage::from_rgba_unmultiplied(
-                    [rgba.width() as usize, rgba.height() as usize],
-                    rgba.as_raw(),
-                );
-                Preview {
-                    texture: Some(ctx.load_texture(
-                        path.to_string_lossy(),
-                        color,
-                        Default::default(),
-                    )),
-                    details,
-                }
-            }
-            Err(error) => Preview {
+        let preview = if video::is_video(path) {
+            let size = std::fs::metadata(path)
+                .map(|metadata| metadata.len())
+                .unwrap_or(0);
+            Preview {
                 texture: None,
-                details: error.to_string(),
-            },
+                details: format!(
+                    "Видео · {:.1} МБ\n{}",
+                    size as f64 / 1_048_576.0,
+                    path.display()
+                ),
+            }
+        } else {
+            match image::open(path) {
+                Ok(image) => {
+                    let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                    let details = format!(
+                        "{} × {} px\n{:?} · {:.1} КБ\n{}",
+                        image.width(),
+                        image.height(),
+                        image.color(),
+                        bytes as f64 / 1024.0,
+                        path.display()
+                    );
+                    let rgba = image.thumbnail(480, 360).to_rgba8();
+                    let color = egui::ColorImage::from_rgba_unmultiplied(
+                        [rgba.width() as usize, rgba.height() as usize],
+                        rgba.as_raw(),
+                    );
+                    Preview {
+                        texture: Some(ctx.load_texture(
+                            path.to_string_lossy(),
+                            color,
+                            Default::default(),
+                        )),
+                        details,
+                    }
+                }
+                Err(error) => Preview {
+                    texture: None,
+                    details: error.to_string(),
+                },
+            }
         };
         self.previews.insert(path.to_path_buf(), preview);
     }
@@ -441,12 +468,12 @@ impl Finder {
                         if response.clicked() && !self.selected.remove(path) {
                             self.selected.insert(path.to_path_buf());
                         }
-                    } else {
+                    } else if !video::is_video(path) {
                         ui.label("Не удалось открыть изображение");
                     }
                     if ui
                         .button("Открыть оригинал")
-                        .on_hover_text("Открыть в системном просмотрщике")
+                        .on_hover_text("Открыть в системном приложении")
                         .clicked()
                         && let Err(error) = open::that_detached(path)
                     {
@@ -503,47 +530,124 @@ impl eframe::App for Finder {
             }
             ui.add_space(6.0);
         });
-        egui::SidePanel::left("controls").exact_width(280.0).resizable(false).show(ctx, |ui| {
-            ui.add_space(16.0); ui.heading("Поиск дубликатов");
-            ui.label("Папка с изображениями");
-            ui.add_enabled(!busy, egui::TextEdit::singleline(&mut self.folder).desired_width(f32::INFINITY));
-            if ui.add_enabled(!busy, egui::Button::new("Обзор…").min_size(Vec2::new(250.0, 32.0))).clicked()
-                && let Some(folder) = rfd::FileDialog::new().pick_folder() {
+        egui::SidePanel::left("controls")
+            .exact_width(280.0)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.add_space(16.0);
+                ui.heading("Поиск дубликатов");
+                ui.label("Папка для поиска");
+                ui.add_enabled(
+                    !busy,
+                    egui::TextEdit::singleline(&mut self.folder).desired_width(f32::INFINITY),
+                );
+                if ui
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new("Обзор…").min_size(Vec2::new(250.0, 32.0)),
+                    )
+                    .clicked()
+                    && let Some(folder) = rfd::FileDialog::new().pick_folder()
+                {
                     self.folder = folder.display().to_string();
                 }
-            ui.add_space(12.0);
-            ui.add_enabled_ui(!busy, |ui| {
-                ui.radio_value(&mut self.exact, false, "Похожие фото");
-                ui.radio_value(&mut self.exact, true, "Точные копии");
-            });
-            if !self.exact {
-                ui.label("Допустимое отличие хешей");
-                ui.add_enabled(!busy, egui::Slider::new(&mut self.threshold, 0..=64).suffix(" бит"));
-            ui.label(RichText::new("0 — одинаковые хеши\n5 — как в Python-версии").small().color(Color32::GRAY));
-            }
-            ui.add_space(10.0);
-            if ui.add_enabled(!busy, egui::Button::new(RichText::new("Найти дубликаты").color(Color32::BLACK))
-                .fill(ACCENT).min_size(Vec2::new(250.0, 42.0))).clicked() { self.start_scan(ctx); }
-            ui.separator();
-            if ui.add_enabled(!busy, egui::Button::new("Открыть готовые группы").min_size(Vec2::new(250.0, 34.0))).clicked() { self.load_groups(); }
-            ui.label(RichText::new("Папки duplicates_group_* из старой версии").small().color(Color32::GRAY));
-            ui.add_space(16.0); ui.separator();
-            ui.label("JPG · PNG · BMP · GIF · TIFF · WEBP");
-            ui.label(RichText::new("Включая вложенные папки.\nНажмите на изображение, чтобы выбрать его.").small().color(Color32::GRAY));
-            ui.add_space(12.0);
-            ui.label(RichText::new("Похожий хеш не гарантирует одинаковое содержимое — просмотрите изображения перед удалением.").small());
-            if !self.warnings.is_empty() {
-                ui.separator();
-                egui::CollapsingHeader::new(format!("Пропущено: {}", self.warnings.len())).show(ui, |ui| {
-                    egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| { for warning in &self.warnings { ui.small(warning); } });
+                ui.add_space(12.0);
+                ui.add_enabled_ui(!busy, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut self.video_mode, false, "Фото");
+                        ui.selectable_value(&mut self.video_mode, true, "Видео");
+                    });
+                    let label = if self.video_mode {
+                        "Похожие видео"
+                    } else {
+                        "Похожие фото"
+                    };
+                    ui.radio_value(&mut self.exact, false, label);
+                    ui.radio_value(&mut self.exact, true, "Точные копии");
                 });
-            }
-        });
+                if !self.exact {
+                    ui.label(if self.video_mode {
+                        "Допустимое отличие кадров"
+                    } else {
+                        "Допустимое отличие хешей"
+                    });
+                    ui.add_enabled(
+                        !busy,
+                        egui::Slider::new(&mut self.threshold, 0..=64).suffix(if self.video_mode {
+                            " %"
+                        } else {
+                            " бит"
+                        }),
+                    );
+                    ui.label(
+                        RichText::new("0 — одинаковые хеши\n5 — как в Python-версии")
+                            .small()
+                            .color(Color32::GRAY),
+                    );
+                }
+                ui.add_space(10.0);
+                if ui
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(RichText::new("Найти дубликаты").color(Color32::BLACK))
+                            .fill(ACCENT)
+                            .min_size(Vec2::new(250.0, 42.0)),
+                    )
+                    .clicked()
+                {
+                    self.start_scan(ctx);
+                }
+                ui.separator();
+                if ui
+                    .add_enabled(
+                        !busy && !self.video_mode,
+                        egui::Button::new("Открыть готовые группы")
+                            .min_size(Vec2::new(250.0, 34.0)),
+                    )
+                    .clicked()
+                {
+                    self.load_groups();
+                }
+                ui.label(
+                    RichText::new("Папки duplicates_group_* из старой версии")
+                        .small()
+                        .color(Color32::GRAY),
+                );
+                ui.add_space(16.0);
+                ui.separator();
+                ui.label(if self.video_mode {
+                    "MP4 · MKV · MOV · AVI · WEBM и другие"
+                } else {
+                    "JPG · PNG · BMP · GIF · TIFF · WEBP"
+                });
+                ui.label(
+                    RichText::new("Включая вложенные папки.\nОтметьте нужные файлы в группе.")
+                        .small()
+                        .color(Color32::GRAY),
+                );
+                ui.add_space(12.0);
+                if self.video_mode && !self.exact {
+                    ui.label(RichText::new("Для сравнения кадров нужны ffmpeg и ffprobe.").small());
+                }
+                if !self.warnings.is_empty() {
+                    ui.separator();
+                    egui::CollapsingHeader::new(format!("Пропущено: {}", self.warnings.len()))
+                        .show(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .max_height(160.0)
+                                .show(ui, |ui| {
+                                    for warning in &self.warnings {
+                                        ui.small(warning);
+                                    }
+                                });
+                        });
+                }
+            });
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 ui.heading(if self.groups.is_empty() {
-                    "Группы изображений".into()
+                    "Группы файлов".into()
                 } else {
                     format!("Группа {} / {}", self.current + 1, self.groups.len())
                 });
@@ -569,7 +673,7 @@ impl eframe::App for Finder {
                 ui.add_space(100.0);
                 ui.vertical_centered(|ui| {
                     ui.heading(if busy {
-                        "Ищем похожие изображения…"
+                        "Ищем совпадения…"
                     } else {
                         "Здесь появятся найденные группы"
                     });
@@ -579,7 +683,7 @@ impl eframe::App for Finder {
             }
             ui.horizontal(|ui| {
                 ui.label(format!(
-                    "Изображений: {} · выбрано: {}",
+                    "Файлов: {} · выбрано: {}",
                     group.len(),
                     self.selected.len()
                 ));
