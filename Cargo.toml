@@ -22,3 +22,6 @@ tempfile = "3"
 opt-level = 3
 lto = "thin"
 strip = true
+
+[build-dependencies]
+winresource = "0.1.34"

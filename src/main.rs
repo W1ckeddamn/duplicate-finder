@@ -21,8 +21,17 @@ fn main() {
         return;
     }
     let initial_folder = args.first().cloned().unwrap_or_default();
+    let image = image::load_from_memory(include_bytes!("../assets/icon.png"))
+        .expect("embedded application icon is a valid PNG")
+        .into_rgba8();
+    let icon = egui::IconData {
+        width: image.width(),
+        height: image.height(),
+        rgba: image.into_raw(),
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_icon(icon)
             .with_inner_size([1180.0, 800.0])
             .with_min_inner_size([880.0, 620.0]),
         renderer: eframe::Renderer::Glow,
