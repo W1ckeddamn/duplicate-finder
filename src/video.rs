@@ -25,7 +25,7 @@ pub fn is_video(path: &Path) -> bool {
         })
 }
 
-fn command(program: &str) -> Command {
+fn command(program: &Path) -> Command {
     let mut command = Command::new(program);
     #[cfg(windows)]
     {
@@ -33,6 +33,40 @@ fn command(program: &str) -> Command {
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
     command
+}
+
+struct Tools {
+    ffmpeg: PathBuf,
+    ffprobe: PathBuf,
+}
+
+impl Tools {
+    fn find() -> Result<Self, String> {
+        let app_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf));
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let suffix = std::env::consts::EXE_SUFFIX;
+        for dir in app_dir.into_iter().chain(std::env::split_paths(&path)) {
+            if !dir.is_absolute() {
+                continue;
+            }
+            let tools = Self {
+                ffmpeg: dir.join(format!("ffmpeg{suffix}")),
+                ffprobe: dir.join(format!("ffprobe{suffix}")),
+            };
+            if [&tools.ffmpeg, &tools.ffprobe].into_iter().all(|program| {
+                program.is_file()
+                    && command(program)
+                        .arg("-version")
+                        .output()
+                        .is_ok_and(|output| output.status.success())
+            }) {
+                return Ok(tools);
+            }
+        }
+        Err("Для поиска похожих видео положите ffmpeg и ffprobe рядом с приложением или в одну папку из PATH.".into())
+    }
 }
 
 fn checked(output: std::io::Result<Output>) -> Result<Vec<u8>, String> {
@@ -53,10 +87,10 @@ struct Sample {
     pixels: Vec<u8>,
 }
 
-fn sample(path: &Path) -> Result<Sample, String> {
+fn sample(path: &Path, tools: &Tools) -> Result<Sample, String> {
     let path = std::path::absolute(path).map_err(|error| error.to_string())?;
     let duration = checked(
-        command("ffprobe")
+        command(&tools.ffprobe)
             .args([
                 "-v",
                 "error",
@@ -80,7 +114,7 @@ fn sample(path: &Path) -> Result<Sample, String> {
     let mut pixels = Vec::new();
     for position in [0.1, 0.3, 0.5, 0.7, 0.9] {
         let frame = checked(
-            command("ffmpeg")
+            command(&tools.ffmpeg)
                 .args([
                     "-v",
                     "error",
@@ -135,23 +169,18 @@ pub fn scan(
     progress: impl Fn(usize, usize),
 ) -> Result<ScanResult, String> {
     let (paths, mut skipped) = media_paths(root, is_video)?;
-    if !paths.is_empty() {
-        for program in ["ffmpeg", "ffprobe"] {
-            if !command(program)
-                .arg("-version")
-                .output()
-                .is_ok_and(|output| output.status.success())
-            {
-                return Err(format!(
-                    "Для поиска похожих видео нужен {program} в PATH. Точные копии можно искать без FFmpeg."
-                ));
-            }
-        }
+    if paths.is_empty() {
+        return Ok(ScanResult {
+            groups: Vec::new(),
+            scanned: 0,
+            skipped,
+        });
     }
+    let tools = Tools::find()?;
     let mut entries = Vec::new();
     progress(0, paths.len());
     for (index, path) in paths.iter().enumerate() {
-        match sample(path) {
+        match sample(path, &tools) {
             Ok(sample) => entries.push((path, sample)),
             Err(error) => skipped.push(format!("{}: {error}", path.display())),
         }
