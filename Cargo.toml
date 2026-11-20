@@ -1,0 +1,24 @@
+[package]
+name = "duplicate-finder"
+version = "1.0.0"
+edition = "2024"
+description = "Standalone Rust image duplicate finder"
+
+[dependencies]
+blake3 = "1"
+eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "webp"] }
+open = "5"
+rayon = "1"
+rfd = "0.15"
+serde_json = "1"
+trash = "5.4"
+walkdir = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
