@@ -1,0 +1,863 @@
+[
+  {
+    "id": "text",
+    "label": "Normalized document text",
+    "extensions": [
+      "txt",
+      "md",
+      "markdown",
+      "html",
+      "htm",
+      "json",
+      "xml",
+      "yaml",
+      "yml",
+      "py",
+      "rs",
+      "js",
+      "ts",
+      "jsx",
+      "tsx",
+      "c",
+      "h",
+      "cpp",
+      "hpp",
+      "cs",
+      "java",
+      "go",
+      "sh",
+      "ps1",
+      "rb",
+      "php",
+      "lua",
+      "kt",
+      "swift",
+      "css",
+      "toml",
+      "ini",
+      "log",
+      "sql",
+      "pdf",
+      "docx",
+      "doc",
+      "rtf",
+      "odt"
+    ],
+    "dependencies": [
+      "PyMuPDF:PDF",
+      "olefile:DOC"
+    ]
+  },
+  {
+    "id": "text-similar",
+    "label": "Document word-token overlap",
+    "extensions": [
+      "txt",
+      "md",
+      "markdown",
+      "html",
+      "htm",
+      "json",
+      "xml",
+      "yaml",
+      "yml",
+      "py",
+      "rs",
+      "js",
+      "ts",
+      "jsx",
+      "tsx",
+      "c",
+      "h",
+      "cpp",
+      "hpp",
+      "cs",
+      "java",
+      "go",
+      "sh",
+      "ps1",
+      "rb",
+      "php",
+      "lua",
+      "kt",
+      "swift",
+      "css",
+      "toml",
+      "ini",
+      "log",
+      "sql",
+      "pdf",
+      "docx",
+      "doc",
+      "rtf",
+      "odt"
+    ],
+    "dependencies": [
+      "PyMuPDF:PDF",
+      "olefile:DOC"
+    ]
+  },
+  {
+    "id": "structured",
+    "label": "Parsed structured data",
+    "extensions": [
+      "json",
+      "yaml",
+      "yml",
+      "xml"
+    ],
+    "dependencies": [
+      "PyYAML:YAML"
+    ]
+  },
+  {
+    "id": "table-values",
+    "label": "Spreadsheet values",
+    "extensions": [
+      "csv",
+      "tsv",
+      "xlsx",
+      "xls",
+      "ods"
+    ],
+    "dependencies": [
+      "xlrd:XLS"
+    ]
+  },
+  {
+    "id": "table-formulas",
+    "label": "Spreadsheet formulas",
+    "extensions": [
+      "xlsx",
+      "ods",
+      "csv",
+      "tsv"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "table-structure",
+    "label": "Spreadsheet structure",
+    "extensions": [
+      "csv",
+      "tsv",
+      "xlsx",
+      "xls",
+      "ods"
+    ],
+    "dependencies": [
+      "xlrd:XLS"
+    ]
+  },
+  {
+    "id": "table-style",
+    "label": "Spreadsheet style",
+    "extensions": [
+      "xlsx",
+      "xls",
+      "ods"
+    ],
+    "dependencies": [
+      "xlrd:XLS"
+    ]
+  },
+  {
+    "id": "slides-text",
+    "label": "Ordered slide text",
+    "extensions": [
+      "pptx",
+      "odp",
+      "ppt"
+    ],
+    "dependencies": [
+      "olefile:PPT"
+    ]
+  },
+  {
+    "id": "pages-visual",
+    "label": "Ordered page appearance",
+    "extensions": [
+      "pdf",
+      "cbz",
+      "cbr",
+      "docx",
+      "odt",
+      "doc",
+      "pptx",
+      "odp",
+      "ppt"
+    ],
+    "dependencies": [
+      "Pillow",
+      "PyMuPDF:PDF",
+      "libarchive:CBR",
+      "sandboxed-LibreOffice:Office"
+    ]
+  },
+  {
+    "id": "book-text",
+    "label": "Book reading-order text",
+    "extensions": [
+      "epub",
+      "fb2"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "subtitles-text",
+    "label": "Subtitle text",
+    "extensions": [
+      "srt",
+      "vtt",
+      "ass",
+      "ssa"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "subtitles-timing",
+    "label": "Subtitle timing",
+    "extensions": [
+      "srt",
+      "vtt",
+      "ass",
+      "ssa"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "subtitles-style",
+    "label": "Subtitle style",
+    "extensions": [
+      "ass",
+      "ssa"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "playlist-items",
+    "label": "Playlist items",
+    "extensions": [
+      "m3u",
+      "m3u8",
+      "pls",
+      "xspf"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "playlist-order",
+    "label": "Playlist order",
+    "extensions": [
+      "m3u",
+      "m3u8",
+      "pls",
+      "xspf"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "archive-tree",
+    "label": "Archive tree",
+    "extensions": [
+      "zip",
+      "jar",
+      "apk",
+      "7z",
+      "rar",
+      "tar",
+      "tgz",
+      "tbz",
+      "tbz2",
+      "txz",
+      "gz",
+      "bz2",
+      "xz",
+      "zst"
+    ],
+    "dependencies": [
+      "libarchive:7z/RAR",
+      "zstandard:ZST"
+    ]
+  },
+  {
+    "id": "archive-content",
+    "label": "Archive content",
+    "extensions": [
+      "zip",
+      "jar",
+      "apk",
+      "7z",
+      "rar",
+      "tar",
+      "tgz",
+      "tbz",
+      "tbz2",
+      "txz",
+      "gz",
+      "bz2",
+      "xz",
+      "zst"
+    ],
+    "dependencies": [
+      "libarchive:7z/RAR",
+      "zstandard:ZST"
+    ]
+  },
+  {
+    "id": "midi-notes",
+    "label": "MIDI pitches, instruments and rhythm",
+    "extensions": [
+      "mid",
+      "midi"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "musicxml-notes",
+    "label": "MusicXML score notes",
+    "extensions": [
+      "musicxml",
+      "xml",
+      "mxl"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "email-body",
+    "label": "Email body",
+    "extensions": [
+      "eml",
+      "mbox"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "email-attachments",
+    "label": "Email attachments",
+    "extensions": [
+      "eml",
+      "mbox"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "font-glyphs",
+    "label": "Font glyphs",
+    "extensions": [
+      "ttf",
+      "otf",
+      "woff",
+      "woff2"
+    ],
+    "dependencies": [
+      "fontTools",
+      "brotli:WOFF2"
+    ]
+  },
+  {
+    "id": "font-metadata",
+    "label": "Font metadata",
+    "extensions": [
+      "ttf",
+      "otf",
+      "woff",
+      "woff2"
+    ],
+    "dependencies": [
+      "fontTools",
+      "brotli:WOFF2"
+    ]
+  },
+  {
+    "id": "mesh-geometry",
+    "label": "Mesh triangle geometry",
+    "extensions": [
+      "obj",
+      "stl",
+      "ply",
+      "gltf",
+      "glb"
+    ],
+    "dependencies": [
+      "trimesh:PLY/glTF",
+      "numpy:PLY/glTF"
+    ]
+  },
+  {
+    "id": "mesh-materials",
+    "label": "Embedded mesh materials or color assignments",
+    "extensions": [
+      "ply",
+      "gltf",
+      "glb"
+    ],
+    "dependencies": [
+      "Pillow:glTF",
+      "trimesh:PLY"
+    ]
+  },
+  {
+    "id": "mesh-textures",
+    "label": "Embedded mesh texture pixels",
+    "extensions": [
+      "gltf",
+      "glb"
+    ],
+    "dependencies": [
+      "Pillow"
+    ]
+  },
+  {
+    "id": "geo-route",
+    "label": "Ordered WGS84 coordinates",
+    "extensions": [
+      "gpx",
+      "kml",
+      "geojson"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "sqlite-schema",
+    "label": "SQLite schema",
+    "extensions": [
+      "db",
+      "sqlite",
+      "sqlite3",
+      "db3"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "sqlite-data",
+    "label": "SQLite data",
+    "extensions": [
+      "db",
+      "sqlite",
+      "sqlite3",
+      "db3"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "disk-tree",
+    "label": "ISO 9660 or FAT file manifest and content",
+    "extensions": [
+      "iso",
+      "img"
+    ],
+    "dependencies": [
+      "libarchive"
+    ]
+  },
+  {
+    "id": "svg-structure",
+    "label": "SVG element and attribute structure",
+    "extensions": [
+      "svg"
+    ],
+    "dependencies": []
+  },
+  {
+    "id": "semantic-image",
+    "label": "Смысловое сходство изображений (CLIP)",
+    "extensions": [
+      "jpg",
+      "jpeg",
+      "png",
+      "bmp",
+      "gif",
+      "tif",
+      "tiff",
+      "webp",
+      "avif",
+      "heic",
+      "heif",
+      "jxl",
+      "jp2",
+      "j2k",
+      "psd",
+      "exr",
+      "hdr",
+      "tga",
+      "dds",
+      "dng",
+      "cr2",
+      "cr3",
+      "nef",
+      "arw",
+      "raf",
+      "orf",
+      "rw2",
+      "pef"
+    ],
+    "dependencies": [
+      "onnxruntime",
+      "Pillow",
+      "image.onnx"
+    ]
+  },
+  {
+    "id": "semantic-audio",
+    "label": "Смысловое сходство звука (CLAP)",
+    "extensions": [
+      "mp3",
+      "flac",
+      "wav",
+      "m4a",
+      "aac",
+      "ogg",
+      "opus",
+      "wma",
+      "aif",
+      "aiff",
+      "ape",
+      "wv",
+      "au",
+      "caf",
+      "ac3",
+      "eac3",
+      "dts",
+      "amr",
+      "mka"
+    ],
+    "dependencies": [
+      "onnxruntime",
+      "numpy",
+      "FFmpeg",
+      "audio.onnx"
+    ]
+  },
+  {
+    "id": "image-pixels",
+    "label": "Изображения: декодированные RGBA8-пиксели",
+    "extensions": [
+      "jpg",
+      "jpeg",
+      "png",
+      "bmp",
+      "gif",
+      "tif",
+      "tiff",
+      "webp",
+      "avif",
+      "heic",
+      "heif",
+      "jxl",
+      "jp2",
+      "j2k",
+      "psd",
+      "exr",
+      "hdr",
+      "tga",
+      "dds",
+      "dng",
+      "cr2",
+      "cr3",
+      "nef",
+      "arw",
+      "raf",
+      "orf",
+      "rw2",
+      "pef",
+      "ico",
+      "pnm",
+      "qoi"
+    ],
+    "dependencies": [
+      "Pillow",
+      "numpy",
+      "rawpy:RAW",
+      "pillow_heif:HEIF",
+      "FFmpeg:fallback"
+    ]
+  },
+  {
+    "id": "image-oriented",
+    "label": "Изображения: повороты и отражения",
+    "extensions": [
+      "jpg",
+      "jpeg",
+      "png",
+      "bmp",
+      "gif",
+      "tif",
+      "tiff",
+      "webp",
+      "avif",
+      "heic",
+      "heif",
+      "jxl",
+      "jp2",
+      "j2k",
+      "psd",
+      "exr",
+      "hdr",
+      "tga",
+      "dds",
+      "dng",
+      "cr2",
+      "cr3",
+      "nef",
+      "arw",
+      "raf",
+      "orf",
+      "rw2",
+      "pef",
+      "ico",
+      "pnm",
+      "qoi"
+    ],
+    "dependencies": [
+      "Pillow",
+      "numpy",
+      "rawpy:RAW",
+      "pillow_heif:HEIF",
+      "FFmpeg:fallback"
+    ]
+  },
+  {
+    "id": "image-crop",
+    "label": "Изображения: обрезка и водяные знаки",
+    "extensions": [
+      "jpg",
+      "jpeg",
+      "png",
+      "bmp",
+      "gif",
+      "tif",
+      "tiff",
+      "webp",
+      "avif",
+      "heic",
+      "heif",
+      "jxl",
+      "jp2",
+      "j2k",
+      "psd",
+      "exr",
+      "hdr",
+      "tga",
+      "dds",
+      "dng",
+      "cr2",
+      "cr3",
+      "nef",
+      "arw",
+      "raf",
+      "orf",
+      "rw2",
+      "pef",
+      "ico",
+      "pnm",
+      "qoi"
+    ],
+    "dependencies": [
+      "Pillow",
+      "numpy",
+      "rawpy:RAW",
+      "pillow_heif:HEIF",
+      "FFmpeg:fallback"
+    ]
+  },
+  {
+    "id": "animation",
+    "label": "Анимации: кадры и время",
+    "extensions": [
+      "gif",
+      "webp",
+      "png",
+      "apng"
+    ],
+    "dependencies": [
+      "Pillow",
+      "numpy"
+    ]
+  },
+  {
+    "id": "svg-visual",
+    "label": "SVG: растровый внешний вид",
+    "extensions": [
+      "svg"
+    ],
+    "dependencies": [
+      "PyMuPDF",
+      "Pillow"
+    ]
+  },
+  {
+    "id": "audio-pcm",
+    "label": "Музыка: декодированные PCM-сэмплы",
+    "extensions": [
+      "mp3",
+      "flac",
+      "wav",
+      "m4a",
+      "aac",
+      "alac",
+      "ogg",
+      "opus",
+      "wma",
+      "aif",
+      "aiff",
+      "ape",
+      "wv",
+      "au",
+      "caf",
+      "ac3",
+      "eac3",
+      "dts",
+      "amr",
+      "mka",
+      "mod",
+      "xm",
+      "it",
+      "s3m"
+    ],
+    "dependencies": [
+      "FFmpeg",
+      "numpy"
+    ]
+  },
+  {
+    "id": "audio-fingerprint",
+    "label": "Музыка: аудиоотпечатки",
+    "extensions": [
+      "mp3",
+      "flac",
+      "wav",
+      "m4a",
+      "aac",
+      "alac",
+      "ogg",
+      "opus",
+      "wma",
+      "aif",
+      "aiff",
+      "ape",
+      "wv",
+      "au",
+      "caf",
+      "ac3",
+      "eac3",
+      "dts",
+      "amr",
+      "mka",
+      "mod",
+      "xm",
+      "it",
+      "s3m"
+    ],
+    "dependencies": [
+      "FFmpeg",
+      "numpy"
+    ]
+  },
+  {
+    "id": "audio-fragment",
+    "label": "Музыка: поиск фрагмента",
+    "extensions": [
+      "mp3",
+      "flac",
+      "wav",
+      "m4a",
+      "aac",
+      "alac",
+      "ogg",
+      "opus",
+      "wma",
+      "aif",
+      "aiff",
+      "ape",
+      "wv",
+      "au",
+      "caf",
+      "ac3",
+      "eac3",
+      "dts",
+      "amr",
+      "mka",
+      "mod",
+      "xm",
+      "it",
+      "s3m"
+    ],
+    "dependencies": [
+      "FFmpeg",
+      "numpy"
+    ]
+  },
+  {
+    "id": "video-timeline",
+    "label": "Видео: временная последовательность",
+    "extensions": [
+      "mp4",
+      "mkv",
+      "mov",
+      "avi",
+      "webm",
+      "m4v",
+      "wmv",
+      "mpeg",
+      "mpg",
+      "ts",
+      "mts",
+      "m2ts",
+      "3gp"
+    ],
+    "dependencies": [
+      "FFmpeg",
+      "numpy",
+      "Pillow"
+    ]
+  },
+  {
+    "id": "video-fragment",
+    "label": "Видео: поиск фрагмента",
+    "extensions": [
+      "mp4",
+      "mkv",
+      "mov",
+      "avi",
+      "webm",
+      "m4v",
+      "wmv",
+      "mpeg",
+      "mpg",
+      "ts",
+      "mts",
+      "m2ts",
+      "3gp"
+    ],
+    "dependencies": [
+      "FFmpeg",
+      "numpy",
+      "Pillow"
+    ]
+  },
+  {
+    "id": "video-audio",
+    "label": "Видео: аудиодорожка",
+    "extensions": [
+      "mp4",
+      "mkv",
+      "mov",
+      "avi",
+      "webm",
+      "m4v",
+      "wmv",
+      "mpeg",
+      "mpg",
+      "ts",
+      "mts",
+      "m2ts",
+      "3gp"
+    ],
+    "dependencies": [
+      "FFmpeg",
+      "numpy",
+      "Pillow"
+    ]
+  }
+]

@@ -1,4 +1,8 @@
 /target/
+/tools/python/
+/tools/downloads/
+/models/*.onnx
+/helpers/__pycache__/
 *.exe
 *.pdb
 .env

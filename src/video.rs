@@ -1,6 +1,8 @@
-use crate::engine::{ScanResult, media_paths};
+use crate::engine::ScanResult;
+use crate::job::{ScanContext, Stage};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::Duration;
 
 pub fn is_video(path: &Path) -> bool {
     path.extension()
@@ -41,13 +43,14 @@ struct Tools {
 }
 
 impl Tools {
-    fn find() -> Result<Self, String> {
+    fn find(ctx: &ScanContext<'_>) -> Result<Self, String> {
         let app_dir = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(Path::to_path_buf));
         let path = std::env::var_os("PATH").unwrap_or_default();
         let suffix = std::env::consts::EXE_SUFFIX;
         for dir in app_dir.into_iter().chain(std::env::split_paths(&path)) {
+            ctx.check()?;
             if !dir.is_absolute() {
                 continue;
             }
@@ -55,13 +58,25 @@ impl Tools {
                 ffmpeg: dir.join(format!("ffmpeg{suffix}")),
                 ffprobe: dir.join(format!("ffprobe{suffix}")),
             };
-            if [&tools.ffmpeg, &tools.ffprobe].into_iter().all(|program| {
-                program.is_file()
-                    && command(program)
-                        .arg("-version")
-                        .output()
-                        .is_ok_and(|output| output.status.success())
-            }) {
+            let mut available = true;
+            for program in [&tools.ffmpeg, &tools.ffprobe] {
+                ctx.check()?;
+                if !program.is_file() {
+                    available = false;
+                    break;
+                }
+                let version = crate::process::run(
+                    command(program).arg("-version"),
+                    ctx,
+                    ctx.options.timeout.min(Duration::from_secs(5)),
+                );
+                ctx.check()?;
+                if !version.is_ok_and(|output| output.status.success()) {
+                    available = false;
+                    break;
+                }
+            }
+            if available {
                 return Ok(tools);
             }
         }
@@ -69,8 +84,8 @@ impl Tools {
     }
 }
 
-fn checked(output: std::io::Result<Output>) -> Result<Vec<u8>, String> {
-    let output = output.map_err(|error| error.to_string())?;
+fn checked(output: Result<Output, String>) -> Result<Vec<u8>, String> {
+    let output = output?;
     if output.status.success() {
         Ok(output.stdout)
     } else {
@@ -82,14 +97,25 @@ fn checked(output: std::io::Result<Output>) -> Result<Vec<u8>, String> {
     }
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Sample {
     duration: f64,
     pixels: Vec<u8>,
 }
 
-fn sample(path: &Path, tools: &Tools) -> Result<Sample, String> {
+fn sample(path: &Path, tools: &Tools, ctx: &ScanContext<'_>) -> Result<Sample, String> {
+    let record = crate::exact::snapshot(path).map_err(|e| e.to_string())?;
+    if let Some(bytes) = ctx.cached(&record, "video-colors-5", 1)
+        && let Ok(sample) = serde_json::from_slice::<Sample>(&bytes)
+        && sample.duration.is_finite()
+        && sample.duration > 0.0
+        && sample.pixels.len() == 3840
+    {
+        return Ok(sample);
+    }
     let path = std::path::absolute(path).map_err(|error| error.to_string())?;
-    let duration = checked(
+    ctx.check()?;
+    let duration = checked(crate::process::run(
         command(&tools.ffprobe)
             .args([
                 "-v",
@@ -102,9 +128,10 @@ fn sample(path: &Path, tools: &Tools) -> Result<Sample, String> {
                 "default=nw=1:nk=1",
                 "-i",
             ])
-            .arg(&path)
-            .output(),
-    )?;
+            .arg(&path),
+        ctx,
+        ctx.options.timeout,
+    ))?;
     let duration = String::from_utf8_lossy(&duration)
         .trim()
         .parse::<f64>()
@@ -113,7 +140,8 @@ fn sample(path: &Path, tools: &Tools) -> Result<Sample, String> {
         .ok_or("Не удалось определить длительность")?;
     let mut pixels = Vec::new();
     for position in [0.1, 0.3, 0.5, 0.7, 0.9] {
-        let frame = checked(
+        ctx.check()?;
+        let frame = checked(crate::process::run(
             command(&tools.ffmpeg)
                 .args([
                     "-v",
@@ -138,15 +166,21 @@ fn sample(path: &Path, tools: &Tools) -> Result<Sample, String> {
                     "-f",
                     "rawvideo",
                     "pipe:1",
-                ])
-                .output(),
-        )?;
+                ]),
+            ctx,
+            ctx.options.timeout,
+        ))?;
         if frame.len() != 16 * 16 * 3 {
             return Err("Не удалось получить кадр".into());
         }
         pixels.extend(frame);
     }
-    Ok(Sample { duration, pixels })
+    let sample = Sample { duration, pixels };
+    record.validate().map_err(|e| e.to_string())?;
+    if let Ok(bytes) = serde_json::to_vec(&sample) {
+        ctx.store(&record, "video-colors-5", 1, &bytes);
+    }
+    Ok(sample)
 }
 
 fn similar(a: &Sample, b: &Sample, tolerance: u32) -> bool {
@@ -163,37 +197,43 @@ fn similar(a: &Sample, b: &Sample, tolerance: u32) -> bool {
     difference * 100 <= tolerance * 255 * a.pixels.len() as u32
 }
 
-pub fn scan(
+pub fn scan_controlled(
     root: &Path,
     tolerance: u32,
-    progress: impl Fn(usize, usize),
+    ctx: &ScanContext<'_>,
 ) -> Result<ScanResult, String> {
-    let (paths, mut skipped) = media_paths(root, is_video)?;
+    let (paths, mut skipped) = crate::job::inventory(root, is_video, ctx)?;
     if paths.is_empty() {
         return Ok(ScanResult {
             groups: Vec::new(),
             scanned: 0,
             skipped,
+            ..Default::default()
         });
     }
-    let tools = Tools::find()?;
+    ctx.report(Stage::Decoding, 0, paths.len())?;
+    let tools = Tools::find(ctx)?;
     let mut entries = Vec::new();
-    progress(0, paths.len());
+    ctx.check()?;
     for (index, path) in paths.iter().enumerate() {
-        match sample(path, &tools) {
+        ctx.check()?;
+        match sample(path, &tools, ctx) {
             Ok(sample) => entries.push((path, sample)),
             Err(error) => skipped.push(format!("{}: {error}", path.display())),
         }
-        progress(index + 1, paths.len());
+        ctx.report(Stage::Decoding, index + 1, paths.len())?;
     }
+    ctx.report(Stage::Comparing, 0, entries.len())?;
     let mut assigned = vec![false; entries.len()];
     let mut groups: Vec<Vec<PathBuf>> = Vec::new();
     for (index, (path, sample)) in entries.iter().enumerate() {
+        ctx.report(Stage::Comparing, index, entries.len())?;
         if assigned[index] {
             continue;
         }
         let mut group = vec![(*path).clone()];
         for (other, (candidate, comparison)) in entries.iter().enumerate().skip(index + 1) {
+            ctx.check()?;
             if !assigned[other] && similar(sample, comparison, tolerance) {
                 assigned[other] = true;
                 group.push((*candidate).clone());
@@ -203,9 +243,11 @@ pub fn scan(
             groups.push(group);
         }
     }
+    ctx.report(Stage::Comparing, entries.len(), entries.len())?;
     Ok(ScanResult {
         groups,
         scanned: entries.len(),
         skipped,
+        ..Default::default()
     })
 }

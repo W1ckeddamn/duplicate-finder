@@ -1,19 +1,25 @@
+use crate::job::ScanContext;
+use crate::job::{CancellableReader, Stage};
 use image::DynamicImage;
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use walkdir::WalkDir;
 
 pub struct ImageEntry {
     pub path: PathBuf,
     pub hash: u64,
 }
 
+#[derive(Default)]
 pub struct ScanResult {
     pub groups: Vec<Vec<PathBuf>>,
     pub scanned: usize,
     pub skipped: Vec<String>,
+    pub hard_links: Vec<Vec<PathBuf>>,
+    pub hashed: usize,
+    pub failed_paths: Vec<PathBuf>,
+    pub cache_hits: usize,
 }
 
 pub fn is_image(path: &Path) -> bool {
@@ -22,26 +28,43 @@ pub fn is_image(path: &Path) -> bool {
         .is_some_and(|extension| {
             matches!(
                 extension.to_ascii_lowercase().as_str(),
-                "jpg" | "jpeg" | "png" | "bmp" | "gif" | "tiff" | "webp"
+                "jpg" | "jpeg" | "png" | "bmp" | "gif" | "tif" | "tiff" | "webp"
             )
         })
 }
 
 /// Reads the first frame, as Pillow's Image.open(...).convert('L') did.
 pub fn dhash(path: &Path) -> Result<u64, String> {
-    let image = image::ImageReader::open(path)
-        .map_err(|error| format!("{}: {error}", path.display()))?
+    dhash_controlled(path, &ScanContext::default())
+}
+
+pub fn dhash_controlled(path: &Path, ctx: &ScanContext<'_>) -> Result<u64, String> {
+    ctx.check()?;
+    let record = crate::exact::snapshot(path).map_err(|e| e.to_string())?;
+    if let Some(bytes) = ctx.cached(&record, "pillow-dhash", 1)
+        && let Ok(bytes) = <[u8; 8]>::try_from(bytes)
+    {
+        return Ok(u64::from_le_bytes(bytes));
+    }
+    let file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let reader = CancellableReader {
+        inner: file,
+        context: ctx,
+    };
+    let image = image::ImageReader::new(std::io::BufReader::new(reader))
         .with_guessed_format()
         .map_err(|error| format!("{}: {error}", path.display()))?
         .decode()
         .map_err(|error| format!("{}: {error}", path.display()))?;
+    ctx.check()?;
     let width = image.width() as usize;
     let height = image.height() as usize;
     if width == 0 || height == 0 {
         return Err(format!("{}: empty image", path.display()));
     }
     let gray = pillow_gray(&image);
-    let small = resize_gray(&gray, width, height, 9, 8);
+    ctx.check()?;
+    let small = resize_gray(&gray, width, height, 9, 8, ctx)?;
     let mut hash = 0_u64;
     for row in 0..8 {
         for col in 0..8 {
@@ -50,6 +73,8 @@ pub fn dhash(path: &Path) -> Result<u64, String> {
             }
         }
     }
+    record.validate().map_err(|e| e.to_string())?;
+    ctx.store(&record, "pillow-dhash", 1, &hash.to_le_bytes());
     Ok(hash)
 }
 
@@ -123,13 +148,15 @@ fn resize_gray(
     height: usize,
     out_width: usize,
     out_height: usize,
-) -> Vec<u8> {
+    ctx: &ScanContext<'_>,
+) -> Result<Vec<u8>, String> {
     let horizontal = if width == out_width {
         input.to_vec()
     } else {
         let weights = coefficients(width, out_width);
         let mut result = vec![0_u8; out_width * height];
         for row in 0..height {
+            ctx.check()?;
             for (col, (start, coefficients)) in weights.iter().enumerate() {
                 let sum =
                     coefficients
@@ -144,11 +171,12 @@ fn resize_gray(
         result
     };
     if height == out_height {
-        return horizontal;
+        return Ok(horizontal);
     }
     let weights = coefficients(height, out_height);
     let mut result = vec![0_u8; out_width * out_height];
     for (row, (start, coefficients)) in weights.iter().enumerate() {
+        ctx.check()?;
         for col in 0..out_width {
             let sum = coefficients
                 .iter()
@@ -159,15 +187,27 @@ fn resize_gray(
             result[row * out_width + col] = (sum >> 22).clamp(0, 255) as u8;
         }
     }
-    result
+    ctx.check()?;
+    Ok(result)
 }
 
 /// Faithful legacy grouping: exact hash buckets first, then greedy pairs.
 /// It deliberately does not merge connected components or remove overlapping groups.
 pub fn group_entries(entries: &[ImageEntry], threshold: u32) -> Vec<Vec<PathBuf>> {
+    group_entries_controlled(entries, threshold, &ScanContext::default())
+        .expect("uncancelled grouping")
+}
+
+pub fn group_entries_controlled(
+    entries: &[ImageEntry],
+    threshold: u32,
+    ctx: &ScanContext<'_>,
+) -> Result<Vec<Vec<PathBuf>>, String> {
+    ctx.report(Stage::Comparing, 0, entries.len())?;
     let mut lookup: HashMap<u64, usize> = HashMap::new();
     let mut buckets: Vec<(u64, Vec<PathBuf>)> = Vec::new();
     for entry in entries {
+        ctx.check()?;
         if let Some(&index) = lookup.get(&entry.hash) {
             buckets[index].1.push(entry.path.clone());
         } else {
@@ -181,14 +221,22 @@ pub fn group_entries(entries: &[ImageEntry], threshold: u32) -> Vec<Vec<PathBuf>
         .map(|(_, files)| files.clone())
         .collect();
     if threshold == 0 {
-        return groups;
+        ctx.report(Stage::Comparing, entries.len(), entries.len())?;
+        return Ok(groups);
     }
     let mut seen = vec![false; buckets.len()];
+    let index_tree = crate::hamming::Index::new(buckets.iter().map(|bucket| bucket.0), ctx)?;
     for index in 0..buckets.len() {
+        ctx.report(Stage::Comparing, index, buckets.len())?;
         if seen[index] {
             continue;
         }
-        for other in index + 1..buckets.len() {
+        for other in index_tree
+            .within(buckets[index].0, threshold, ctx)?
+            .into_iter()
+            .filter(|&other| other > index)
+        {
+            ctx.check()?;
             if !seen[other] && (buckets[index].0 ^ buckets[other].0).count_ones() <= threshold {
                 let mut group = buckets[index].1.clone();
                 group.extend(buckets[other].1.iter().cloned());
@@ -198,30 +246,51 @@ pub fn group_entries(entries: &[ImageEntry], threshold: u32) -> Vec<Vec<PathBuf>
         }
         seen[index] = true;
     }
-    groups
+    ctx.report(Stage::Comparing, buckets.len(), buckets.len())?;
+    Ok(groups)
 }
 
+#[cfg(test)]
 pub fn scan(
     root: &Path,
     threshold: u32,
     progress: impl Fn(usize, usize) + Sync,
 ) -> Result<ScanResult, String> {
-    let (paths, mut skipped) = media_paths(root, is_image)?;
+    let notify = |p: crate::job::Progress| {
+        if p.stage == Stage::Decoding {
+            progress(p.done, p.total);
+        }
+    };
+    scan_controlled(
+        root,
+        threshold,
+        &ScanContext::new(Default::default(), Default::default(), &notify),
+    )
+}
+
+pub fn scan_controlled(
+    root: &Path,
+    threshold: u32,
+    ctx: &ScanContext<'_>,
+) -> Result<ScanResult, String> {
+    let (paths, mut skipped) = crate::job::inventory(root, is_image, ctx)?;
     let total = paths.len();
-    progress(0, total);
+    ctx.report(Stage::Decoding, 0, total)?;
     let completed = AtomicUsize::new(0);
     let results: Vec<Result<ImageEntry, String>> = paths
         .par_iter()
         .map(|path| {
-            let result = dhash(path).map(|hash| ImageEntry {
+            ctx.check()?;
+            let result = dhash_controlled(path, ctx).map(|hash| ImageEntry {
                 path: path.clone(),
                 hash,
             });
             let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
-            progress(done, total);
+            ctx.report(Stage::Decoding, done, total)?;
             result
         })
         .collect();
+    ctx.check()?;
     let mut entries = Vec::with_capacity(results.len());
     for result in results {
         match result {
@@ -230,90 +299,11 @@ pub fn scan(
         }
     }
     Ok(ScanResult {
-        groups: group_entries(&entries, threshold),
+        groups: group_entries_controlled(&entries, threshold, ctx)?,
         scanned: entries.len(),
         skipped,
+        ..Default::default()
     })
-}
-
-pub fn media_paths(
-    root: &Path,
-    include: fn(&Path) -> bool,
-) -> Result<(Vec<PathBuf>, Vec<String>), String> {
-    if !root.is_dir() {
-        return Err(format!("Folder does not exist: {}", root.display()));
-    }
-    let mut skipped = Vec::new();
-    let mut paths = Vec::new();
-    for entry in WalkDir::new(root).follow_links(false) {
-        match entry {
-            Ok(entry) if entry.file_type().is_file() && include(entry.path()) => {
-                paths.push(entry.into_path())
-            }
-            Ok(_) => {}
-            Err(error) => skipped.push(error.to_string()),
-        }
-    }
-    paths.sort();
-    Ok((paths, skipped))
-}
-
-pub fn scan_exact(
-    root: &Path,
-    include: fn(&Path) -> bool,
-    progress: impl Fn(usize, usize),
-) -> Result<ScanResult, String> {
-    let (paths, mut skipped) = media_paths(root, include)?;
-    let mut buckets: HashMap<blake3::Hash, Vec<usize>> = HashMap::new();
-    let mut groups: Vec<Vec<PathBuf>> = Vec::new();
-    let mut scanned = 0;
-    progress(0, paths.len());
-    for (index, path) in paths.iter().enumerate() {
-        let result = (|| -> std::io::Result<()> {
-            let mut hasher = blake3::Hasher::new();
-            hasher.update_reader(std::fs::File::open(path)?)?;
-            let candidates = buckets.entry(hasher.finalize()).or_default();
-            for &candidate in candidates.iter() {
-                if same_bytes(path, &groups[candidate][0])? {
-                    groups[candidate].push(path.clone());
-                    return Ok(());
-                }
-            }
-            candidates.push(groups.len());
-            groups.push(vec![path.clone()]);
-            Ok(())
-        })();
-        match result {
-            Ok(()) => scanned += 1,
-            Err(error) => skipped.push(format!("{}: {error}", path.display())),
-        }
-        progress(index + 1, paths.len());
-    }
-    groups.retain(|group| group.len() > 1);
-    Ok(ScanResult {
-        groups,
-        scanned,
-        skipped,
-    })
-}
-
-fn same_bytes(first: &Path, second: &Path) -> std::io::Result<bool> {
-    use std::io::{BufRead, BufReader};
-    let mut first = BufReader::new(std::fs::File::open(first)?);
-    let mut second = BufReader::new(std::fs::File::open(second)?);
-    loop {
-        let left = first.fill_buf()?;
-        let right = second.fill_buf()?;
-        let count = left.len().min(right.len());
-        if count == 0 {
-            return Ok(left.is_empty() && right.is_empty());
-        }
-        if left[..count] != right[..count] {
-            return Ok(false);
-        }
-        first.consume(count);
-        second.consume(count);
-    }
 }
 
 pub fn load_existing_groups(root: &Path) -> Result<Vec<Vec<PathBuf>>, String> {
@@ -359,6 +349,43 @@ pub fn load_existing_groups(root: &Path) -> Result<Vec<Vec<PathBuf>>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn controlled_image_scan_applies_exclusions_and_discards_cancelled_decode_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        std::fs::create_dir(&cache).unwrap();
+        let image = image::GrayImage::from_pixel(12, 12, image::Luma([80]));
+        image.save(dir.path().join("a.png")).unwrap();
+        image.save(dir.path().join("b.png")).unwrap();
+        std::fs::write(cache.join("broken.png"), b"broken").unwrap();
+        std::fs::write(dir.path().join("ignored.skip.png"), b"broken").unwrap();
+        let mut options = crate::job::ScanOptions {
+            excluded_dirs: vec![cache],
+            patterns: vec!["*.skip.png".into()],
+            ..Default::default()
+        };
+        options.validate().unwrap();
+        let ctx = ScanContext::new(options.clone(), Default::default(), &|_| {});
+        let result = scan_controlled(dir.path(), 0, &ctx).unwrap();
+        assert_eq!(result.scanned, 2);
+        assert_eq!(result.groups.len(), 1);
+        assert!(result.skipped.is_empty());
+        let cancel = crate::job::CancelToken::default();
+        let copy = cancel.clone();
+        let notify = |p: crate::job::Progress| {
+            if p.stage == Stage::Decoding && p.done > 0 {
+                copy.cancel();
+            }
+        };
+        let ctx = ScanContext::new(options, cancel, &notify);
+        assert!(scan_controlled(dir.path(), 0, &ctx).is_err());
+    }
+    #[test]
+    fn image_grouping_observes_cancellation() {
+        let ctx = ScanContext::default();
+        ctx.cancel.cancel();
+        assert!(group_entries_controlled(&entries(&[0, 1, 2]), 5, &ctx).is_err());
+    }
 
     fn entries(hashes: &[u64]) -> Vec<ImageEntry> {
         hashes
