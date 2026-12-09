@@ -6,14 +6,21 @@ description = "Standalone Rust image duplicate finder"
 
 [dependencies]
 blake3 = "1"
-eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+eframe = { version = "=0.33.3", default-features = false, features = ["accesskit", "default_fonts", "glow", "x11", "wayland"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "webp"] }
 open = "5"
 rayon = "1"
 rfd = "0.15"
+same-file = "1"
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+base64 = "0.22"
 trash = "5.4"
 walkdir = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tempfile = "3"
